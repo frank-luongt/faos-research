@@ -63,7 +63,7 @@ Where current law superseded v5 content, v6 applies `corrections.json` on load, 
 
 ## Still to build before lock
 
-- **Stale-knowledge set.** 60 draft items in `stale/items.json` (30 per country) and 28 draft US rule additions in `corrections.json`; experts confirm both (see `EXPERT-CHECK.md`), then mark items `confirmed`.
+- **Stale-knowledge set.** 60 draft items in `stale/items.json` (30 per country) and 28 draft US rule additions in `corrections.json`; experts confirm both (see `EXPERT-CHECK.md`), then mark items `confirmed`. The [H8 coordinator runbook](reconciliation/README.md) explains how to reconcile returned worksheets before adjudication.
 - **Probe tags for stage 2.** Done 2026-11-22: all 1,080 items are tagged in `probe/tags/<cell>.json` (rule in `probe/tags/README.md`); `python gating.py` reports `tags complete`. A second coder should spot-check them before lock.
 - **v5 corrections.** Experts confirm the draft corrections in `corrections.json` (listed in `V5-TO-V6-DIFF.md`); rerun `python corrections.py` and `python build_tasks.py` after any edit.
 - **Jev adapter.** Written 2026-11-22 (`run_jev.py`) against OpenRouter's Decisions API docs. The smoke test now calls Jev on that endpoint, which confirms the format before lock.
