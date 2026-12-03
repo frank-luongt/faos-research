@@ -167,7 +167,7 @@ def reconcile(folder):
             raise ValueError(f"{aid}: assignment ID or assigned review IDs conflict with the template")
         assignments[aid] = dict(scope=scope, reviewer=string(r[6]), contact=string(r[7]),
                                 state="Awaiting return" if r[6] else "Unassigned", active={}, lineage={},
-                                last_date="", last_valid_ids=set())
+                                latest_receipt="", last_valid_ids=set())
     audit, issues = [], []
     for n, row in enumerate(logs, 5):
         if not any(string(v) for v in row):
@@ -178,9 +178,15 @@ def reconcile(folder):
         audit.append(event)
         a = assignments.get(aid)
         try:
-            if a is None or not reviewer or reviewer.casefold() != a["reviewer"].casefold():
+            if a is None:
+                raise ValueError("Unknown return assignment")
+            stamp = iso_date(received)
+            previous_receipt = a["latest_receipt"]
+            if stamp:
+                a["latest_receipt"] = max(previous_receipt, stamp)
+            if not reviewer or reviewer.casefold() != a["reviewer"].casefold():
                 raise ValueError("Return reviewer or assignment does not match the assignment register")
-            if not iso_date(received) or not filename:
+            if not stamp or not filename:
                 raise ValueError("Missing or unclear receipt date or returned file path")
             path = Path(filename).expanduser()
             if not path.is_absolute():
@@ -190,14 +196,13 @@ def reconcile(folder):
             if file_hash in a["lineage"]:
                 event["result"] = f"Duplicate of row {a['lineage'][file_hash]}; no additional evidence"
                 continue
-            stamp = iso_date(received)
-            if stamp < a["last_date"]:
+            if stamp < previous_receipt:
                 raise ValueError("Receipt dates out of order; confirm revision sequence in Returns")
             answers, outside = read_return(data, header, frozen, a["scope"])
             a["lineage"][file_hash] = n
             missing = set(a["scope"])-answers.keys()
             omitted = a["last_valid_ids"]-answers.keys()
-            a.update(active=answers, last_date=stamp, last_valid_ids=set(answers), state="Received",
+            a.update(active=answers, last_valid_ids=set(answers), state="Received",
                      active_row=n, active_hash=file_hash)
             notes = []
             if outside:

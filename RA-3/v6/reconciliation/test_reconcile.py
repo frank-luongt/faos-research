@@ -163,6 +163,18 @@ class ReturnedWorksheets(unittest.TestCase):
         self.assertEqual(r['items'],[])
         self.assertIn('ordered options changed',r['audit'][1]['result'])
 
+    def test_older_revision_cannot_clear_newer_hold(self):
+        self.log(self.returned(), day=1)
+        self.log(self.returned('invalid.xlsx', edit=lambda ws: setattr(ws['D5'], 'value', 'Changed options')), day=3)
+        self.log(self.returned('older.xlsx', ids=('H8-002',)), day=2)
+        result = reconcile(self.c)
+        self.assertEqual(result['assignments']['TEST-1']['state'], 'Hold at intake')
+        self.assertEqual(result['items'], [])
+        self.assertIn('Receipt dates out of order', result['audit'][-1]['result'])
+        self.log(self.returned('corrected.xlsx', ids=('H8-001',)), day=3)
+        result = reconcile(self.c)
+        self.assertEqual([entry['rid'] for entry in result['items']], ['H8-001'])
+
     def test_duplicate_unknown_ids_changed_question_formula(self):
         for cell,value in [('A5','H8-002'),('A5','H8-900'),('C5','Altered stem'),('E5','=1+1')]:
             with self.subTest(cell=cell,value=value):
