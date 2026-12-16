@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Write the seeded judge-pair rotation and 10% repeat list for the locked task set.
+"""Write the seeded judge-pair rotation, 10% repeat list and D1 judge re-run sample for the locked task set.
 
-Run once at lock; the two files are hashed with the protocol.
+Run once at lock; the three files are hashed with the protocol.
 """
 
 import json
 import sys
 
 import design
+import diagnostics
 
 
 def main() -> int:
@@ -26,7 +27,10 @@ def main() -> int:
         {"|".join(k): {t: list(p) for t, p in v.items()} for k, v in sorted(pairs.items())}, indent=1))
     repeats = [r for r in design.run_matrix([t["id"] for t in tasks], lock) if r["rep"] == 2]
     (out_dir / "repeats.json").write_text(json.dumps(repeats, indent=1))
-    print(f"seed {design.GLOBAL_SEED}: {len(pairs)} judge rotations, {len(repeats)} repeats -> {out_dir}")
+    rerun = diagnostics.judge_rerun_sample([t["id"] for t in tasks], lock)
+    (out_dir / "judge_rerun.json").write_text(json.dumps(rerun, indent=1))
+    print(f"seed {design.GLOBAL_SEED}: {len(pairs)} judge rotations, {len(repeats)} repeats, "
+          f"{len(rerun)} judge re-runs -> {out_dir}")
     return 0
 
 

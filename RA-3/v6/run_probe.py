@@ -38,9 +38,27 @@ def format_item(item: dict) -> str:
     return f"{item['question']}\n\n{opts}"
 
 
+_BARE = re.compile(r"^[\s*_`(\[]*([A-D])[\s*_`)\].:]*$")
+_STATED = re.compile(r"\b(?i:answer|option)\s*(?:(?i:is)|:)?\s*[*_`(\[]*([A-D])\b")
+_LEADING = re.compile(r"^[\s*_`(\[]*([A-D])[)\].:]\s")
+
+
 def parse_letter(text: str) -> str | None:
-    m = re.search(r"\b([A-D])\b", text.strip().upper())
-    return m.group(1) if m else None
+    """The chosen option, or None if the reply does not state one unambiguously.
+
+    Accepts a bare letter ("B", "(B)", "**B**"), a stated answer ("Answer: B",
+    "the answer is B") or a reply that opens with a labelled option ("B. ...").
+    A letter merely appearing in prose is not an answer: an upper-cased "a"
+    article must never read as option A. Unparsed replies count as incorrect
+    and are reported by diagnostics.py.
+    """
+    text = (text or "").strip()
+    for pattern in (_BARE, _LEADING):
+        m = pattern.match(text)
+        if m:
+            return m.group(1)
+    stated = {m.group(1) for m in _STATED.finditer(text)}
+    return stated.pop() if len(stated) == 1 else None
 
 
 def main() -> int:
@@ -85,7 +103,7 @@ def main() -> int:
                        [{"role": "system", "content": SYSTEM}, {"role": "user", "content": format_item(item)}],
                        max_tokens=design.PROBE_MAX_TOKENS, temperature=0.0, seed=design.call_seed(key),
                        provider_order=m.get("provider_order") or None, reasoning=m.get("reasoning"))
-            row.update({k: res[k] for k in ("served_model", "provider", "usage", "text")})
+            row.update({k: res[k] for k in ("served_model", "provider", "usage", "text", "finish_reason")})
             row["chosen"] = parse_letter(res["text"])
             row["correct"] = row["chosen"] == item["answer"]
         except OpenRouterError as exc:

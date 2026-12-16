@@ -32,9 +32,43 @@ def parse_scores(text: str, metric: str) -> dict:
         text = text.split("\n", 1)[1] if "\n" in text else text[3:]
         text = text.rsplit("```", 1)[0].strip()
     data = json.loads(text)
-    if metric == "ALL":
-        return {k: float(data.get(f"{k}_score", 0.0)) for k in ("TF", "MA", "RC", "RS")} | {"detail": data}
-    return {metric: float(data.get("score", 0.0)), "detail": data}
+    fields = {k: f"{k}_score" for k in ("TF", "MA", "RC", "RS")} if metric == "ALL" else {metric: "score"}
+    scores = {}
+    for name, field in fields.items():
+        # A missing or out-of-range score is a grader failure, never a 0 (protocol diagnostics D2).
+        if not isinstance(data, dict) or field not in data:
+            raise ValueError(f"missing {field}")
+        value = float(data[field])
+        if not 0.0 <= value <= 1.0:
+            raise ValueError(f"{field}={value} outside 0..1")
+        scores[name] = value
+    return scores | {"detail": data}
+
+
+def score_response(task: dict, text: str, judge: dict, key: str, seed_key: str | None = None) -> dict:
+    """One panel-judge call on one response; returns the log row's result fields.
+
+    ``seed_key`` lets the judge re-run (diagnostics D1) score the same response
+    with a different seed while keeping the prompt byte-identical.
+    """
+    from openrouter_client import OpenRouterError, chat
+
+    metric = task["metric_tested"]
+    prompt = v5_judge.JUDGE_BUILDERS[metric](task, text)
+    out = {}
+    try:
+        res = chat(judge["openrouter_id"],
+                   [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}],
+                   max_tokens=design.JUDGE_MAX_TOKENS, temperature=design.JUDGE_TEMPERATURE,
+                   seed=design.call_seed(seed_key or key), provider_order=judge.get("provider_order") or None)
+        out.update({k: res[k] for k in ("served_model", "provider", "usage", "generation_id", "finish_reason")})
+        out["raw"] = res["text"]
+        out["scores"] = parse_scores(res["text"], metric)
+    except OpenRouterError as exc:
+        out["error"] = str(exc)
+    except (json.JSONDecodeError, ValueError, TypeError) as exc:
+        out["error"] = f"invalid judge JSON: {exc}"
+    return out
 
 
 def main() -> int:
@@ -68,26 +102,12 @@ def main() -> int:
     if args.dry_run:
         return 0
 
-    from openrouter_client import OpenRouterError, chat
-
     for i, (key, fam, r) in enumerate(todo, 1):
         task, judge = tasks[r["task_id"]], judges[fam]
         metric = task["metric_tested"]
-        prompt = v5_judge.JUDGE_BUILDERS[metric](task, r["text"])
         row = {"key": key, "agent_key": r["key"], "judge_family": fam,
                "judge_id": judge["openrouter_id"], "metric_tested": metric}
-        try:
-            res = chat(judge["openrouter_id"],
-                       [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}],
-                       max_tokens=design.JUDGE_MAX_TOKENS, temperature=design.JUDGE_TEMPERATURE,
-                       seed=design.call_seed(key), provider_order=judge.get("provider_order") or None)
-            row.update({k: res[k] for k in ("served_model", "provider", "usage", "generation_id")})
-            row["raw"] = res["text"]
-            row["scores"] = parse_scores(res["text"], metric)
-        except OpenRouterError as exc:
-            row["error"] = str(exc)
-        except (json.JSONDecodeError, ValueError) as exc:
-            row["error"] = f"invalid judge JSON: {exc}"
+        row.update(score_response(task, r["text"], judge, key))
         runlog.append(OUT, row)
         print(f"[{i}/{len(todo)}] {key} {'ERROR' if row.get('error') else row['scores'].get(metric, '')}")
     return 0

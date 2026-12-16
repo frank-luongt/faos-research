@@ -85,7 +85,7 @@ def main() -> int:
                        [{"role": "system", "content": system}, {"role": "user", "content": format_item(item)}],
                        max_tokens=design.PROBE_MAX_TOKENS, temperature=0.0, seed=design.call_seed(key),
                        provider_order=m.get("provider_order") or None, reasoning=m.get("reasoning"))
-            row.update({k: res[k] for k in ("served_model", "provider", "usage", "text")})
+            row.update({k: res[k] for k in ("served_model", "provider", "usage", "text", "finish_reason")})
             row["chosen"] = parse_letter(res["text"])
             row["class"] = stale.classify(item, row["chosen"])
         except OpenRouterError as exc:
