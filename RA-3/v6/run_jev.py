@@ -135,6 +135,27 @@ def parse_answers(metric: str, answers: dict) -> dict:
     return {**scores, "sub": raw}
 
 
+def score_response(task: dict, text: str, jev: dict) -> dict:
+    """One Jev call on one response; returns the log row's result fields."""
+    from openrouter_client import OpenRouterError, decide
+
+    metric = task["metric_tested"]
+    state, qs = build_request(task, text)
+    out = {}
+    try:
+        res = decide(jev["openrouter_id"], state, qs,
+                     provider_order=jev.get("provider_order") or None, session_id="ra3-v6")
+        out.update({k: res[k] for k in ("served_model", "provider", "usage", "generation_id")})
+        out["long_context"] = res["request_bytes"] > LONG_CONTEXT_BYTES
+        out["answers"] = res["answers"]
+        out["scores"] = parse_answers(metric, res["answers"])
+    except OpenRouterError as exc:
+        out["error"] = str(exc)
+    except ValueError as exc:
+        out["error"] = f"unusable Jev answer: {exc}"
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
@@ -161,25 +182,11 @@ def main() -> int:
     if args.dry_run:
         return 0
 
-    from openrouter_client import OpenRouterError, decide
-
     for i, r in enumerate(todo, 1):
         task = tasks[r["task_id"]]
-        metric = task["metric_tested"]
-        state, qs = build_request(task, r["text"])
         row = {"key": f"{r['key']}|jev", "agent_key": r["key"], "judge_id": jev["openrouter_id"],
-               "metric_tested": metric}
-        try:
-            res = decide(jev["openrouter_id"], state, qs,
-                         provider_order=jev.get("provider_order") or None, session_id="ra3-v6")
-            row.update({k: res[k] for k in ("served_model", "provider", "usage", "generation_id")})
-            row["long_context"] = res["request_bytes"] > LONG_CONTEXT_BYTES
-            row["answers"] = res["answers"]
-            row["scores"] = parse_answers(metric, res["answers"])
-        except OpenRouterError as exc:
-            row["error"] = str(exc)
-        except ValueError as exc:
-            row["error"] = f"unusable Jev answer: {exc}"
+               "metric_tested": task["metric_tested"]}
+        row.update(score_response(task, r["text"], jev))
         runlog.append(OUT, row)
         print(f"[{i}/{len(todo)}] {row['key']} {'ERROR ' + row['error'] if row.get('error') else row['scores'].get(metric, '')}")
     return 0
